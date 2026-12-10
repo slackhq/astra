@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 
 import com.slack.astra.metadata.fieldredaction.FieldRedactionMetadata;
 import java.time.Instant;
+import java.util.HashMap;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 public class FieldRedactionMetadataTest {
@@ -23,6 +25,44 @@ public class FieldRedactionMetadataTest {
     assertThat(fieldRedactionMetadata.fieldName).isEqualTo(fieldName);
     assertThat(fieldRedactionMetadata.startTimeEpochMs).isEqualTo(start);
     assertThat(fieldRedactionMetadata.endTimeEpochMs).isEqualTo(end);
+    assertThat(fieldRedactionMetadata.matchFields).isEmpty();
+  }
+
+  @Test
+  public void testFieldRedactionMetadataWithMatchFields() {
+    final long start = Instant.now().toEpochMilli();
+    final long end = Instant.now().plusSeconds(10).toEpochMilli();
+    Map<String, String> matchFields = new HashMap<>(Map.of("app", "envoy-www"));
+
+    FieldRedactionMetadata fieldRedactionMetadata =
+        new FieldRedactionMetadata("testRedaction", "path", start, end, matchFields);
+    matchFields.put("other", "value");
+    assertThat(fieldRedactionMetadata.matchFields).isEqualTo(Map.of("app", "envoy-www"));
+
+    assertThat(new FieldRedactionMetadata("testRedaction", "path", start, end, null).matchFields)
+        .isEmpty();
+  }
+
+  @Test
+  public void testMatchesFields() {
+    final long start = Instant.now().toEpochMilli();
+    final long end = Instant.now().plusSeconds(10).toEpochMilli();
+
+    FieldRedactionMetadata noMatchFields =
+        new FieldRedactionMetadata("testRedaction", "path", start, end);
+    assertThat(noMatchFields.matchesFields(Map.of())).isTrue();
+    assertThat(noMatchFields.matchesFields(Map.of("app", "envoy-www"))).isTrue();
+
+    FieldRedactionMetadata withMatchFields =
+        new FieldRedactionMetadata(
+            "testRedaction", "path", start, end, Map.of("app", "envoy-www", "status", "200"));
+    assertThat(withMatchFields.matchesFields(Map.of("app", "envoy-www", "status", 200))).isTrue();
+    assertThat(withMatchFields.matchesFields(Map.of("app", "envoy-www", "status", "200"))).isTrue();
+    // every entry must match
+    assertThat(withMatchFields.matchesFields(Map.of("app", "envoy-www", "status", 500))).isFalse();
+    assertThat(withMatchFields.matchesFields(Map.of("app", "envoy-www"))).isFalse();
+    assertThat(withMatchFields.matchesFields(Map.of("app", "envoy-api", "status", 200))).isFalse();
+    assertThat(withMatchFields.matchesFields(Map.of())).isFalse();
   }
 
   @Test

@@ -475,7 +475,8 @@ public class ManagerApiGrpc extends ManagerApiServiceGrpc.ManagerApiServiceImplB
               request.getName(),
               request.getFieldName(),
               request.getStartTimeEpochMs(),
-              request.getEndTimeEpochMs()));
+              request.getEndTimeEpochMs(),
+              request.getMatchFieldsMap()));
       responseObserver.onNext(
           toRedactedFieldMetadataProto(fieldRedactionMetadataStore.getSync(request.getName())));
       responseObserver.onCompleted();

@@ -257,4 +257,7 @@ message RedactedFieldMetadata {
   int64 start_time_epoch_ms = 3;
   // End or latest timestamp of the redaction window
   int64 end_time_epoch_ms = 4;
+  // optional exact-match filters; the redaction applies only to documents where every entry
+  // equals the document's value. Empty applies the redaction to all documents.
+  map<string, string> match_fields = 5;
 }
