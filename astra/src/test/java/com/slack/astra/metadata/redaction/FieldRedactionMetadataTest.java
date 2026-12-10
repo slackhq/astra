@@ -63,6 +63,30 @@ public class FieldRedactionMetadataTest {
     assertThat(withMatchFields.matchesFields(Map.of("app", "envoy-www"))).isFalse();
     assertThat(withMatchFields.matchesFields(Map.of("app", "envoy-api", "status", 200))).isFalse();
     assertThat(withMatchFields.matchesFields(Map.of())).isFalse();
+
+    // numeric document values compare numerically
+    assertThat(withMatchFields.matchesFields(Map.of("app", "envoy-www", "status", 200.0d)))
+        .isTrue();
+    assertThat(withMatchFields.matchesFields(Map.of("app", "envoy-www", "status", 200L))).isTrue();
+    assertThat(withMatchFields.matchesFields(Map.of("app", "envoy-www", "status", 200.5d)))
+        .isFalse();
+    FieldRedactionMetadata nonNumericExpected =
+        new FieldRedactionMetadata("testRedaction", "path", start, end, Map.of("status", "ok"));
+    assertThat(nonNumericExpected.matchesFields(Map.of("status", 200))).isFalse();
+    assertThat(nonNumericExpected.matchesFields(Map.of("status", "ok"))).isTrue();
+  }
+
+  @Test
+  public void testInvalidMatchFields() {
+    final long start = Instant.now().toEpochMilli();
+    final long end = Instant.now().plusSeconds(10).toEpochMilli();
+
+    assertThatIllegalArgumentException()
+        .isThrownBy(
+            () -> new FieldRedactionMetadata("testRedaction", "path", start, end, Map.of("", "x")));
+    assertThatIllegalArgumentException()
+        .isThrownBy(() ->
+            new FieldRedactionMetadata("testRedaction", "path", start, end, Map.of("app", " ")));
   }
 
   @Test

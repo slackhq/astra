@@ -550,13 +550,15 @@ public class LogIndexSearcherImplTest {
       long start = Instant.now().minus(1, ChronoUnit.DAYS).toEpochMilli();
       long end = Instant.now().plus(2, ChronoUnit.DAYS).toEpochMilli();
 
-      // both redactions match on "app", and one of them redacts "app" itself
+      // both redactions match on "app", and one of them redacts "app" itself. The redactions map
+      // is a HashMap that iterates testRedaction2 before testRedaction1, so "app" is evaluated
+      // first; masking it in place would stop the "message" redaction from matching.
       fieldRedactionMetadataStore.createSync(
           new FieldRedactionMetadata(
-              "testRedaction1", "app", start, end, Map.of("app", "envoy-www")));
+              "testRedaction1", "message", start, end, Map.of("app", "envoy-www")));
       fieldRedactionMetadataStore.createSync(
           new FieldRedactionMetadata(
-              "testRedaction2", "message", start, end, Map.of("app", "envoy-www")));
+              "testRedaction2", "app", start, end, Map.of("app", "envoy-www")));
 
       await()
           .until(() ->

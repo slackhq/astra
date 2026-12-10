@@ -3,6 +3,7 @@ package com.slack.astra.metadata.fieldredaction;
 import static com.google.common.base.Preconditions.checkArgument;
 
 import com.slack.astra.metadata.core.AstraMetadata;
+import java.math.BigDecimal;
 import java.util.Map;
 
 /**
@@ -36,6 +37,12 @@ public class FieldRedactionMetadata extends AstraMetadata {
     this.fieldName = fieldName;
     this.startTimeEpochMs = startTimeEpochMs;
     this.endTimeEpochMs = endTimeEpochMs;
+    if (matchFields != null) {
+      matchFields.forEach((key, value) ->
+          checkArgument(
+              key != null && !key.isBlank() && value != null && !value.isBlank(),
+              "matchFields keys and values cannot be blank"));
+    }
     this.matchFields = matchFields == null ? Map.of() : Map.copyOf(matchFields);
   }
 
@@ -60,17 +67,29 @@ public class FieldRedactionMetadata extends AstraMetadata {
   }
 
   /**
-   * Returns true if every matchFields entry equals the document's value for that key. Non-string
-   * document values are compared by their string form. A missing key never matches.
+   * Returns true if every matchFields entry equals the document's _source value for that key.
+   * Numeric values compare numerically (so "200" matches 200.0), other values by their string form.
+   * A missing key never matches.
    */
   public boolean matchesFields(Map<String, Object> source) {
     for (Map.Entry<String, String> entry : matchFields.entrySet()) {
       Object value = source.get(entry.getKey());
-      if (value == null || !entry.getValue().equals(String.valueOf(value))) {
+      if (value == null || !valueMatches(entry.getValue(), value)) {
         return false;
       }
     }
     return true;
+  }
+
+  private static boolean valueMatches(String expected, Object value) {
+    if (value instanceof Number) {
+      try {
+        return new BigDecimal(expected).compareTo(new BigDecimal(value.toString())) == 0;
+      } catch (NumberFormatException e) {
+        // non-numeric expected value, or NaN/Infinity; fall back to string comparison
+      }
+    }
+    return expected.equals(String.valueOf(value));
   }
 
   @Override
