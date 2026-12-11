@@ -14,7 +14,8 @@ public class FieldRedactionMetadataSerializer
         redactedFieldMetadataProto.getName(),
         redactedFieldMetadataProto.getFieldName(),
         redactedFieldMetadataProto.getStartTimeEpochMs(),
-        redactedFieldMetadataProto.getEndTimeEpochMs());
+        redactedFieldMetadataProto.getEndTimeEpochMs(),
+        redactedFieldMetadataProto.getMatchFieldsMap());
   }
 
   public static Metadata.RedactedFieldMetadata toRedactedFieldMetadataProto(
@@ -24,6 +25,7 @@ public class FieldRedactionMetadataSerializer
         .setFieldName(metadata.fieldName)
         .setStartTimeEpochMs(metadata.startTimeEpochMs)
         .setEndTimeEpochMs(metadata.endTimeEpochMs)
+        .putAllMatchFields(metadata.matchFields)
         .build();
   }
 

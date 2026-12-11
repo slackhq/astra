@@ -7,7 +7,9 @@ import com.slack.astra.metadata.fieldredaction.FieldRedactionMetadata;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import org.apache.lucene.index.FieldInfo;
 import org.apache.lucene.index.StoredFieldVisitor;
 
@@ -39,13 +41,18 @@ class RedactionStoredFieldVisitor extends StoredFieldVisitor {
           Instant.parse((String) innerSource.get(LogMessage.SystemField.TIME_SINCE_EPOCH.fieldName))
               .toEpochMilli();
 
+      // collect fields first so matchFields are checked against the unredacted values, regardless
+      // of the order redactions are applied in
+      Set<String> fieldsToRedact = new HashSet<>();
       for (FieldRedactionMetadata fieldRedactionMetadata : fieldRedactionsMap.values()) {
-        if (fieldRedactionMetadata.inRedactionTimerange(timestamp)) {
-          if (innerSource.containsKey(fieldRedactionMetadata.getFieldName())) {
-            innerSource.put(fieldRedactionMetadata.getFieldName(), redactedValue);
-            source.put("source", innerSource);
-          }
+        if (fieldRedactionMetadata.inRedactionTimerange(timestamp)
+            && innerSource.containsKey(fieldRedactionMetadata.getFieldName())
+            && fieldRedactionMetadata.matchesFields(innerSource)) {
+          fieldsToRedact.add(fieldRedactionMetadata.getFieldName());
         }
+      }
+      for (String fieldName : fieldsToRedact) {
+        innerSource.put(fieldName, redactedValue);
       }
     }
     return source;

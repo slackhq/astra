@@ -477,6 +477,122 @@ public class LogIndexSearcherImplTest {
       featureFlagEnabledStrictLogStore.closeAll();
     }
 
+    private Trace.Span makeSpanWithApp(int i, Instant time, String app) {
+      return SpanUtil.makeSpan(
+          i,
+          String.format("The identifier in this message is Message%s", i),
+          time,
+          List.of(
+              Trace.KeyValue.newBuilder()
+                  .setKey("app")
+                  .setVStr(app)
+                  .setFieldType(Schema.SchemaFieldType.KEYWORD)
+                  .build()));
+    }
+
+    @Test
+    public void testRedactionWithMatchFields() throws Exception {
+      long start = Instant.now().minus(1, ChronoUnit.DAYS).toEpochMilli();
+      long end = Instant.now().plus(2, ChronoUnit.DAYS).toEpochMilli();
+
+      fieldRedactionMetadataStore.createSync(
+          new FieldRedactionMetadata(
+              "testRedaction", "message", start, end, Map.of("app", "envoy-www")));
+
+      await()
+          .until(() ->
+              AstraMetadataTestUtils.listSyncUncached(fieldRedactionMetadataStore).size() == 1);
+      Thread.sleep(redactionUpdateServiceConfig.getRedactionUpdatePeriodSecs() * 1000);
+
+      TemporaryLogStoreAndSearcherExtension featureFlagEnabledStrictLogStore =
+          new TemporaryLogStoreAndSearcherExtension(true);
+
+      Instant time = Instant.now();
+      featureFlagEnabledStrictLogStore.logStore.addMessage(makeSpanWithApp(1, time, "envoy-www"));
+      featureFlagEnabledStrictLogStore.logStore.addMessage(
+          makeSpanWithApp(2, time.plusSeconds(1), "envoy-api"));
+      featureFlagEnabledStrictLogStore.logStore.addMessage(
+          SpanUtil.makeSpan(3, time.plusSeconds(2)));
+      featureFlagEnabledStrictLogStore.logStore.commit();
+      featureFlagEnabledStrictLogStore.logStore.refresh();
+
+      // include only "message" to confirm matching uses the full document, not the filtered one
+      AstraSearch.SearchRequest.SourceFieldFilter sourceFieldFilter =
+          AstraSearch.SearchRequest.SourceFieldFilter.newBuilder()
+              .putIncludeFields("message", true)
+              .build();
+
+      List<LogMessage> messages =
+          featureFlagEnabledStrictLogStore.logSearcher.search(
+                  TEST_DATASET_NAME,
+                  1000,
+                  QueryBuilderUtil.generateQueryBuilder(
+                      "*", time.toEpochMilli(), time.plusSeconds(10).toEpochMilli()),
+                  SourceFieldFilter.fromProto(sourceFieldFilter),
+                  createGenericDateHistogramAggregatorFactoriesBuilder(),
+                  List.of())
+              .hits;
+      assertThat(messages).hasSize(3);
+      Map<String, Object> messagesById =
+          messages.stream()
+              .collect(Collectors.toMap(LogMessage::getId, m -> m.getSource().get("message")));
+      assertThat(messagesById.get("Message1")).isEqualTo("REDACTED");
+      assertThat(messagesById.get("Message2"))
+          .isEqualTo("The identifier in this message is Message2");
+      assertThat(messagesById.get("Message3"))
+          .isEqualTo("The identifier in this message is Message3");
+
+      featureFlagEnabledStrictLogStore.closeAll();
+    }
+
+    @Test
+    public void testRedactionWithMatchFieldsOnRedactedField() throws Exception {
+      long start = Instant.now().minus(1, ChronoUnit.DAYS).toEpochMilli();
+      long end = Instant.now().plus(2, ChronoUnit.DAYS).toEpochMilli();
+
+      // both redactions match on "app", and one of them redacts "app" itself. The redactions map
+      // is a HashMap that iterates testRedaction2 before testRedaction1, so "app" is evaluated
+      // first; masking it in place would stop the "message" redaction from matching.
+      fieldRedactionMetadataStore.createSync(
+          new FieldRedactionMetadata(
+              "testRedaction1", "message", start, end, Map.of("app", "envoy-www")));
+      fieldRedactionMetadataStore.createSync(
+          new FieldRedactionMetadata(
+              "testRedaction2", "app", start, end, Map.of("app", "envoy-www")));
+
+      await()
+          .until(() ->
+              AstraMetadataTestUtils.listSyncUncached(fieldRedactionMetadataStore).size() == 2);
+      Thread.sleep(redactionUpdateServiceConfig.getRedactionUpdatePeriodSecs() * 1000);
+
+      TemporaryLogStoreAndSearcherExtension featureFlagEnabledStrictLogStore =
+          new TemporaryLogStoreAndSearcherExtension(true);
+
+      Instant time = Instant.now();
+      featureFlagEnabledStrictLogStore.logStore.addMessage(makeSpanWithApp(1, time, "envoy-www"));
+      featureFlagEnabledStrictLogStore.logStore.commit();
+      featureFlagEnabledStrictLogStore.logStore.refresh();
+
+      List<LogMessage> messages =
+          featureFlagEnabledStrictLogStore.logSearcher.search(
+                  TEST_DATASET_NAME,
+                  1000,
+                  QueryBuilderUtil.generateQueryBuilder(
+                      "*", time.toEpochMilli(), time.plusSeconds(10).toEpochMilli()),
+                  SourceFieldFilter.fromProto(
+                      AstraSearch.SearchRequest.SourceFieldFilter.newBuilder()
+                          .setIncludeAll(true)
+                          .build()),
+                  createGenericDateHistogramAggregatorFactoriesBuilder(),
+                  List.of())
+              .hits;
+      assertThat(messages).hasSize(1);
+      assertThat(messages.get(0).getSource().get("app")).isEqualTo("REDACTED");
+      assertThat(messages.get(0).getSource().get("message")).isEqualTo("REDACTED");
+
+      featureFlagEnabledStrictLogStore.closeAll();
+    }
+
     @Test
     public void testRedactionWithFilterAggregations() throws Exception {
       Instant time = Instant.now();
