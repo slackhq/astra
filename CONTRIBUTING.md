@@ -1,9 +1,15 @@
 # Contributors Guide
 
+## Governance Model
+
+This project is **Salesforce Sponsored**. The intent and goal of open sourcing this project is to increase the
+contributor and user base. However, only Salesforce employees will be given `admin` rights and will be the final
+arbiters of what contributions are accepted or not.
+
 ## Guidelines
 
 Interested in contributing? Awesome! Before you do though, please read our
-[Code of Conduct](https://slackhq.github.io/code-of-conduct). We take it very seriously, and expect that you will as
+[Code of Conduct](CODE_OF_CONDUCT.md). We take it very seriously, and expect that you will as
 well.
 
 There are many ways you can contribute! :heart:
@@ -59,4 +65,19 @@ If the contribution doesn't meet the above criteria, you may fail our automated 
 
 ## Maintainers
 
-There are more details about processes and workflow in the [Maintainer's Guide](./maintainers_guide.md).
+There are more details about processes and workflow in the [Maintainer's Guide](./.github/maintainers_guide.md).
+
+## Contributor License Agreement ("CLA")
+
+In order to accept your pull request, we need you to submit a CLA. You only need
+to do this once to work on any of Salesforce's open source projects.
+
+Complete your CLA here: <https://cla.salesforce.com/sign-cla>
+
+## Code of Conduct
+
+Please follow our [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## License
+
+By contributing your code, you agree to license your contribution under the terms of our project [LICENSE](LICENSE) and to sign the [Salesforce CLA](https://cla.salesforce.com/sign-cla).
