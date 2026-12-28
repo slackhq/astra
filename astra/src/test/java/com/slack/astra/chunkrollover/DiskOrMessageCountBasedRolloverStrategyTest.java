@@ -394,6 +394,29 @@ public class DiskOrMessageCountBasedRolloverStrategyTest {
   }
 
   @Test
+  public void testStaleMeasurementIgnoredAfterChunkSwap() throws IOException {
+    DiskOrMessageCountBasedRolloverStrategy chunkRollOverStrategy =
+        new DiskOrMessageCountBasedRolloverStrategy(metricsRegistry, 1000, Long.MAX_VALUE);
+    // Empty directories measure as 0, so the background thread never writes during this test.
+    try (FSDirectory oldDirectory = FSDirectory.open(Files.createTempDirectory(null));
+        FSDirectory newDirectory = FSDirectory.open(Files.createTempDirectory(null))) {
+      chunkRollOverStrategy.setActiveChunkDirectory(oldDirectory);
+      chunkRollOverStrategy.recordMeasurement(oldDirectory, 5000);
+      assertThat(chunkRollOverStrategy.shouldRollOver(0, 1)).isTrue();
+
+      // A measurement of the old chunk that lands after the swap must not trigger a rollover.
+      chunkRollOverStrategy.setActiveChunkDirectory(newDirectory);
+      chunkRollOverStrategy.recordMeasurement(oldDirectory, 5000);
+      assertThat(chunkRollOverStrategy.shouldRollOver(0, 1)).isFalse();
+
+      chunkRollOverStrategy.recordMeasurement(newDirectory, 5000);
+      assertThat(chunkRollOverStrategy.shouldRollOver(0, 1)).isTrue();
+    } finally {
+      chunkRollOverStrategy.close();
+    }
+  }
+
+  @Test
   public void testDirectorySizeWithNoValidSegments() throws IOException {
     try (FSDirectory fsDirectory = FSDirectory.open(Files.createTempDirectory(null))) {
       long directorySize =
