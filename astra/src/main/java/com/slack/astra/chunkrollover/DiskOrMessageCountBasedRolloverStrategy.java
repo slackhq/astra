@@ -38,6 +38,7 @@ public class DiskOrMessageCountBasedRolloverStrategy implements ChunkRollOverStr
 
   private final long maxBytesPerChunk;
   private final long maxMessagesPerChunk;
+  private final long maxTimePerChunksSeconds;
 
   @VisibleForTesting public static int DIRECTORY_SIZE_EXECUTOR_PERIOD_MS = 1000 * 10;
 
@@ -76,6 +77,7 @@ public class DiskOrMessageCountBasedRolloverStrategy implements ChunkRollOverStr
     ensureTrue(maxMessagesPerChunk > 0, "Max messages per chunk should be a positive number.");
     this.maxBytesPerChunk = maxBytesPerChunk;
     this.maxMessagesPerChunk = maxMessagesPerChunk;
+    this.maxTimePerChunksSeconds = maxTimePerChunksSeconds;
     this.registry = registry;
     this.rolloverStartTime = Instant.now();
     this.liveBytesDirGauge = this.registry.gauge(LIVE_BYTES_DIR, new AtomicLong(0));
@@ -83,22 +85,10 @@ public class DiskOrMessageCountBasedRolloverStrategy implements ChunkRollOverStr
     directorySizeExecutorService.scheduleAtFixedRate(
         () -> {
           try {
-            long dirSize = calculateDirectorySize(activeChunkDirectory);
-            // in case the method fails to calculate we return -1 so don't update the old value
-            if (dirSize > 0) {
-              approximateDirectoryBytes.set(dirSize);
-            }
-            // Only check max time if it's not Long.MAX_VALUE (which would cause overflow)
-            if (!maxTimePerChunksMinsReached.get() && maxTimePerChunksSeconds < Long.MAX_VALUE) {
-              if (Instant.now()
-                  .isAfter(rolloverStartTime.plus(maxTimePerChunksSeconds, ChronoUnit.SECONDS))) {
-                LOG.info(
-                    "Max time per chunk reached. chunkStartTime: {} currentTime: {}",
-                    rolloverStartTime,
-                    Instant.now());
-                maxTimePerChunksMinsReached.set(true);
-              }
-            }
+            // Measure outside the lock: this is disk I/O and must not block the indexing thread.
+            FSDirectory measuredDirectory = activeChunkDirectory.get();
+            long dirSize = calculateDirectorySize(measuredDirectory);
+            recordMeasurement(measuredDirectory, dirSize);
           } catch (Exception e) {
             LOG.error("Error calculating directory size", e);
           }
@@ -106,6 +96,34 @@ public class DiskOrMessageCountBasedRolloverStrategy implements ChunkRollOverStr
         DIRECTORY_SIZE_EXECUTOR_PERIOD_MS,
         DIRECTORY_SIZE_EXECUTOR_PERIOD_MS,
         TimeUnit.MILLISECONDS);
+  }
+
+  /**
+   * Applies a directory size measurement to the rollover state. The measurement is dropped if the
+   * active chunk changed while it was being taken: otherwise the old chunk's size (or age) would
+   * overwrite the reset in setActiveChunkDirectory, and the first message into the new chunk would
+   * request a second rollover while the first is still running.
+   */
+  @VisibleForTesting
+  synchronized void recordMeasurement(FSDirectory measuredDirectory, long dirSize) {
+    if (activeChunkDirectory.get() != measuredDirectory) {
+      return;
+    }
+    // in case the method fails to calculate we return -1 so don't update the old value
+    if (dirSize > 0) {
+      approximateDirectoryBytes.set(dirSize);
+    }
+    // Only check max time if it's not Long.MAX_VALUE (which would cause overflow)
+    if (!maxTimePerChunksMinsReached.get() && maxTimePerChunksSeconds < Long.MAX_VALUE) {
+      if (Instant.now()
+          .isAfter(rolloverStartTime.plus(maxTimePerChunksSeconds, ChronoUnit.SECONDS))) {
+        LOG.info(
+            "Max time per chunk reached. chunkStartTime: {} currentTime: {}",
+            rolloverStartTime,
+            Instant.now());
+        maxTimePerChunksMinsReached.set(true);
+      }
+    }
   }
 
   @Override
@@ -130,16 +148,11 @@ public class DiskOrMessageCountBasedRolloverStrategy implements ChunkRollOverStr
   }
 
   @Override
-  public void setActiveChunkDirectory(FSDirectory directory) {
+  public synchronized void setActiveChunkDirectory(FSDirectory directory) {
     this.activeChunkDirectory.set(directory);
     approximateDirectoryBytes.set(0);
     maxTimePerChunksMinsReached.set(false);
     rolloverStartTime = Instant.now();
-  }
-
-  public static long calculateDirectorySize(AtomicReference<FSDirectory> activeChunkDirectoryRef) {
-    FSDirectory activeChunkDirectory = activeChunkDirectoryRef.get();
-    return calculateDirectorySize(activeChunkDirectory);
   }
 
   public static long calculateDirectorySize(FSDirectory activeChunkDirectory) {
