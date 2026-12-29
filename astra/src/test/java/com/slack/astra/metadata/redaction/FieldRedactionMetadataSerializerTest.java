@@ -7,6 +7,7 @@ import com.google.protobuf.InvalidProtocolBufferException;
 import com.slack.astra.metadata.fieldredaction.FieldRedactionMetadata;
 import com.slack.astra.metadata.fieldredaction.FieldRedactionMetadataSerializer;
 import java.time.Instant;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 public class FieldRedactionMetadataSerializerTest {
@@ -34,6 +35,32 @@ public class FieldRedactionMetadataSerializerTest {
     assertThat(deserializedFieldRedactionMetadata.fieldName).isEqualTo(fieldName);
     assertThat(deserializedFieldRedactionMetadata.startTimeEpochMs).isEqualTo(start);
     assertThat(deserializedFieldRedactionMetadata.endTimeEpochMs).isEqualTo(end);
+    assertThat(deserializedFieldRedactionMetadata.matchFields).isEmpty();
+  }
+
+  @Test
+  public void testSerializerWithMatchFields() throws InvalidProtocolBufferException {
+    final long start = Instant.now().toEpochMilli();
+    final long end = Instant.now().plusSeconds(10).toEpochMilli();
+    final Map<String, String> matchFields = Map.of("app", "envoy-www", "region", "us-east-1");
+
+    FieldRedactionMetadata fieldRedactionMetadata =
+        new FieldRedactionMetadata("testRedaction", "path", start, end, matchFields);
+
+    FieldRedactionMetadata deserializedFieldRedactionMetadata =
+        serializer.fromJsonStr(serializer.toJsonStr(fieldRedactionMetadata));
+    assertThat(deserializedFieldRedactionMetadata.matchFields).isEqualTo(matchFields);
+  }
+
+  @Test
+  public void testDeserializeWithoutMatchFields() throws InvalidProtocolBufferException {
+    // records written before matchFields existed have no match_fields key
+    FieldRedactionMetadata deserializedFieldRedactionMetadata =
+        serializer.fromJsonStr(
+            "{\"name\":\"testRedaction\",\"fieldName\":\"path\","
+                + "\"startTimeEpochMs\":\"1000\",\"endTimeEpochMs\":\"2000\"}");
+    assertThat(deserializedFieldRedactionMetadata.fieldName).isEqualTo("path");
+    assertThat(deserializedFieldRedactionMetadata.matchFields).isEmpty();
   }
 
   @Test

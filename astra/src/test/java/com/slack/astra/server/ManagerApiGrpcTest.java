@@ -43,6 +43,7 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
 import org.apache.curator.test.TestingServer;
@@ -1008,6 +1009,35 @@ public class ManagerApiGrpcTest {
     assertThat(fieldRedactionMetadata.getFieldName()).isEqualTo(fieldName);
     assertThat(fieldRedactionMetadata.getStartTimeEpochMs()).isEqualTo(start);
     assertThat(fieldRedactionMetadata.getEndTimeEpochMs()).isEqualTo(end);
+    assertThat(fieldRedactionMetadata.getMatchFields()).isEmpty();
+  }
+
+  @Test
+  public void shouldCreateFieldRedactionWithMatchFields() {
+    String redactionName = "testRedactionWithMatchFields";
+    long startTime = Instant.now().toEpochMilli();
+    long start = startTime + 5;
+    long end = startTime + 10;
+    Map<String, String> matchFields = Map.of("app", "envoy-www");
+
+    Metadata.RedactedFieldMetadata createResponse =
+        managerApiStub.createFieldRedaction(
+            ManagerApi.CreateFieldRedactionRequest.newBuilder()
+                .setName(redactionName)
+                .setFieldName("path")
+                .setStartTimeEpochMs(start)
+                .setEndTimeEpochMs(end)
+                .putAllMatchFields(matchFields)
+                .build());
+    assertThat(createResponse.getMatchFieldsMap()).isEqualTo(matchFields);
+
+    Metadata.RedactedFieldMetadata getRedactedFieldResponse =
+        managerApiStub.getFieldRedaction(
+            ManagerApi.GetFieldRedactionRequest.newBuilder().setName(redactionName).build());
+    assertThat(getRedactedFieldResponse.getMatchFieldsMap()).isEqualTo(matchFields);
+
+    assertThat(fieldRedactionMetadataStore.getSync(redactionName).getMatchFields())
+        .isEqualTo(matchFields);
   }
 
   @Test
